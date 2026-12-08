@@ -6,6 +6,7 @@ import com.hazelcast.config.Config;
 import com.hazelcast.config.JoinConfig;
 import com.hazelcast.config.MapConfig;
 import com.hazelcast.config.NetworkConfig;
+import com.hazelcast.config.PartitionGroupConfig;
 import com.hazelcast.config.QueueConfig;
 import com.hazelcast.config.TcpIpConfig;
 import com.hazelcast.core.Hazelcast;
@@ -77,6 +78,11 @@ public final class ClusterNode implements AutoCloseable {
         TcpIpConfig tcp = join.getTcpIpConfig().setEnabled(true);
         s.clusterMembers().forEach(tcp::addMember);
 
+        // with several machines a backup never goes to the machine of its primary, so switching off a
+        // whole machine (all its workers at once) loses nothing. On one machine there is only one group.
+        if (s.clusterMembers().stream().map(m -> m.split(":")[0]).distinct().count() > 1) {
+            c.getPartitionGroupConfig().setEnabled(true).setGroupType(PartitionGroupConfig.MemberGroupType.HOST_AWARE);
+        }
         for (String name : MAPS) c.addMapConfig(new MapConfig(name).setBackupCount(s.backupCount()));
         c.addQueueConfig(new QueueConfig(CRAWL_QUEUE).setBackupCount(s.backupCount()));
         c.addQueueConfig(new QueueConfig(INDEX_QUEUE).setBackupCount(s.backupCount()));
@@ -175,6 +181,7 @@ public final class ClusterNode implements AutoCloseable {
         Map<String, Object> body = new LinkedHashMap<>();
         body.put("worker", settings.workerId());
         body.put("backup_count", settings.backupCount());
+        body.put("backups_on", hz.getConfig().getPartitionGroupConfig().isEnabled() ? "another machine" : "another member");
         body.put("partitions_owned", owned.size());
         body.put("partition_ids", owned);
         body.put("cluster_safe", hz.getPartitionService().isClusterSafe());
