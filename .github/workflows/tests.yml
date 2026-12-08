@@ -1,0 +1,19 @@
+# Builds the worker and the load generator and runs the tests (they start several Hazelcast members
+# in one JVM, for both designs) on every push.
+name: tests
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  junit:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+          cache: maven
+      - run: mvn -B install
