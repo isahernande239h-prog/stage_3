@@ -2,11 +2,14 @@
 
 Every machine runs the same command with its own node name:
 
-    python scripts/node.py start  --config deploy/lab/shared.json --node pc2
-    python scripts/node.py stop   --config deploy/lab/shared.json --node pc2
-    python scripts/node.py status --config deploy/lab/shared.json            (from any machine)
-    python scripts/node.py submit --config deploy/lab/shared.json --ids sample_data/ids.txt
-    python scripts/node.py kill   --config deploy/lab/shared.json --worker pc2-w1   (kill -9, fault tests)
+    python scripts/node.py start  --config deploy/lab/shared-3m.json --node pc2
+    python scripts/node.py stop   --config deploy/lab/shared-3m.json --node pc2
+    python scripts/node.py status --config deploy/lab/shared-3m.json            (from any machine)
+    python scripts/node.py submit --config deploy/lab/shared-3m.json --ids sample_data/ids.txt
+    python scripts/node.py kill   --config deploy/lab/shared-3m.json --worker pc2-w1   (kill -9, fault tests)
+    python scripts/node.py kill   --config deploy/lab/shared-3m.json --node pc2        (all the workers of pc2)
+    python scripts/node.py start  --config deploy/lab/shared-3m.json --node pc2 --worker pc2-w1   (only one)
+    python scripts/node.py clean  --config deploy/lab/shared-3m.json --node pc2        (delete its data)
 
 The node marked as gateway also runs the supporting infrastructure: Consul (discovery and
 readiness checks), consul-template + nginx (routing) and the Gutenberg mirror.
@@ -49,6 +52,13 @@ def workers(cfg):
 
 def gateway_host(cfg):
     return cfg["nodes"][cfg["gateway"]["node"]]["host"]
+
+
+# what Hazelcast asks for on Java 9+ to use its faster internal paths (it works without them, slower)
+HZ_JVM_ARGS = ["--add-modules", "java.se", "--add-exports", "java.base/jdk.internal.ref=ALL-UNNAMED",
+               "--add-opens", "java.base/java.lang=ALL-UNNAMED", "--add-opens", "java.base/sun.nio.ch=ALL-UNNAMED",
+               "--add-opens", "java.management/sun.management=ALL-UNNAMED",
+               "--add-opens", "jdk.management/com.sun.management.internal=ALL-UNNAMED"]
 
 
 def run_dir(cfg, node):
@@ -125,7 +135,8 @@ def start_gateway(cfg, rd):
     g = cfg["gateway"]
     host = gateway_host(cfg)
     print("gateway (supporting infrastructure):")
-    spawn("mirror", [sys.executable, "scripts/mirror_server.py", "--cache", str(REPO / cfg["corpus_cache"]),
+    cache = REPO / Path(cfg["corpus_cache"]).expanduser()   # relative to the repo, or absolute
+    spawn("mirror", [sys.executable, "scripts/mirror_server.py", "--cache", str(cache),
                      "--host", "0.0.0.0", "--port", str(g["mirror_port"])], rd)
     spawn("consul", [tool("consul"), "agent", "-server", "-bootstrap-expect=1", "-ui", "-node=gateway",
                      f"-bind={host}", "-client=0.0.0.0", f"-http-port={g['consul_port']}",
@@ -174,42 +185,55 @@ def worker_env(cfg, w, rd):
     }
 
 
-def start(cfg, node):
+def start(cfg, node, only=None):
     rd = run_dir(cfg, node)
-    if cfg["gateway"]["node"] == node:
+    if cfg["gateway"]["node"] == node and only is None:
         start_gateway(cfg, rd)
     jar = REPO / "worker" / "target" / "worker.jar"
     if not jar.exists():
         sys.exit("worker/target/worker.jar not found: run mvn install first")
     java = os.environ.get("JAVA", "java")
-    mine = [w for w in workers(cfg) if w["node"] == node]
+    mine = [w for w in workers(cfg) if w["node"] == node and only in (None, w["id"])]
     if mine:
         print(f"workers on {node} (design {cfg['design']}):")
     for w in mine:
-        spawn(w["id"], [java, f"-Xmx{w['heap']}", "-jar", str(jar)], rd, worker_env(cfg, w, rd))
+        spawn(w["id"], [java, f"-Xmx{w['heap']}", *HZ_JVM_ARGS, "-jar", str(jar)], rd, worker_env(cfg, w, rd))
     for w in mine:
         wait_http(f"http://{w['host']}:{w['port']}/internal/health", w["id"], timeout=90)
     if mine:
         print("  all workers answer /internal/health")
 
 
-def stop(cfg, node):
+def stop(cfg, node, only=None):
     rd = run_dir(cfg, node)
-    for w in [w for w in workers(cfg) if w["node"] == node]:
+    for w in [w for w in workers(cfg) if w["node"] == node and only in (None, w["id"])]:
         stop_process(rd, w["id"], wait=40)
-    if cfg["gateway"]["node"] == node:
-        for name in ("consul-template", "nginx", "consul", "mirror"):
+    if cfg["gateway"]["node"] == node and only is None:
+        stop_process(rd, "consul-template", sig=signal.SIGINT)   # it ignores SIGTERM
+        for name in ("nginx", "consul", "mirror"):
             stop_process(rd, name)
 
 
-def kill(cfg, worker_id):
-    w = next((w for w in workers(cfg) if w["id"] == worker_id), None)
-    if w is None:
-        sys.exit(f"unknown worker {worker_id}")
-    rd = run_dir(cfg, w["node"])
-    t = time.time()
-    stop_process(rd, worker_id, sig=signal.SIGKILL, wait=5)
-    print(f"killed {worker_id} at {t:.3f}")
+def clean(cfg, node):
+    """Deletes the data of this node (local copies, datalake, logs) so the next start is a fresh cluster."""
+    rd = run_dir(cfg, node)
+    running = [f.stem for f in rd.glob("*.pid") if alive(int(f.read_text()))]
+    if running:
+        sys.exit(f"stop the node first, still running: {running}")
+    shutil.rmtree(rd)
+    print(f"removed {rd}")
+
+
+def kill(cfg, worker_id=None, node=None):
+    """kill -9 of one worker, or of every worker of a node (as if the machine had died)."""
+    victims = [w for w in workers(cfg) if w["id"] == worker_id or (node and w["node"] == node)]
+    if not victims:
+        sys.exit("give an existing --worker or --node")
+    for w in victims:
+        rd = run_dir(cfg, w["node"])
+        t = time.time()
+        stop_process(rd, w["id"], sig=signal.SIGKILL, wait=5)
+        print(f"killed {w['id']} at {t:.3f}")
 
 
 def status(cfg):
@@ -258,18 +282,19 @@ def submit(cfg, ids_file, first):
 
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("command", choices=["start", "stop", "status", "submit", "kill"])
+    ap.add_argument("command", choices=["start", "stop", "status", "submit", "kill", "clean"])
     ap.add_argument("--config", required=True)
     ap.add_argument("--node")
-    ap.add_argument("--worker")
+    ap.add_argument("--worker", help="start, stop or kill only this worker")
     ap.add_argument("--ids", default="sample_data/ids.txt")
     ap.add_argument("--first", type=int, default=0, help="submit only the first N ids")
     a = ap.parse_args()
     cfg = load(a.config)
-    if a.command in ("start", "stop") and a.node not in cfg["nodes"]:
+    if a.command in ("start", "stop", "clean") and a.node not in cfg["nodes"]:
         sys.exit(f"--node must be one of {list(cfg['nodes'])}")
-    {"start": lambda: start(cfg, a.node), "stop": lambda: stop(cfg, a.node), "status": lambda: status(cfg),
-     "submit": lambda: submit(cfg, a.ids, a.first), "kill": lambda: kill(cfg, a.worker)}[a.command]()
+    {"start": lambda: start(cfg, a.node, a.worker), "stop": lambda: stop(cfg, a.node, a.worker),
+     "status": lambda: status(cfg), "submit": lambda: submit(cfg, a.ids, a.first),
+     "kill": lambda: kill(cfg, a.worker, a.node), "clean": lambda: clean(cfg, a.node)}[a.command]()
 
 
 if __name__ == "__main__":

@@ -1,0 +1,14 @@
+{
+  "comment": "Copy to machines.json, put the real names and IP addresses of the lab computers and run make_configs.py.",
+  "gateway": "pc1",
+  "machines": {
+    "pc1": "192.168.1.11",
+    "pc2": "192.168.1.12",
+    "pc3": "192.168.1.13"
+  },
+  "workers_per_machine": 2,
+  "heap": "1g",
+  "crawl_threads": 2,
+  "index_threads": 2,
+  "backup_count": 1
+}
