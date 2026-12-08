@@ -195,6 +195,12 @@ def main():
     if new:
         post(api + "/internal/tasks", {"book_ids": new})
         log(f"submitted {len(new)} new books at {time.time() - t0:.2f} s")
+    time.sleep(max(0.0, t0 + a.fault_at - 0.3 - time.time()))
+    # with every backup in sync the declared tolerance applies (backup_count lost members)
+    placement = try_get(api + "/internal/placement", timeout=1) or {}
+    safe = placement.get("cluster_safe")
+    if not safe:
+        log(f"warning: cluster not safe just before the fault ({safe}), a loss now may go beyond the tolerance")
     time.sleep(max(0.0, t0 + a.fault_at - time.time()))
     t_fault = run_action("FAULT", a, cfg, victims, "fault")
     log(f"fault at {t_fault - t0:.2f} s")
@@ -249,6 +255,8 @@ def main():
     result = {"run_id": a.run_id, "design": cfg["design"], "victims": vids,
               "fault": "manual" if a.manual else (a.fault_cmd or ("stop" if a.stop else "kill -9")),
               "fault_at_s": round(t_fault - t0, 2), "restore_at_s": round(t_restore - t0, 2) if t_restore else None,
+              "cluster_safe_before_fault": safe, "backup_count": cfg["backup_count"],
+              "backups_on": placement.get("backups_on"),
               "rate": a.rate, "per_victim": per_victim, "requests": errs,
               "load": {k: load_summary.get(k) for k in ("ok", "http_errors", "timeouts", "connection_errors",
                                                         "mismatches", "throughput_ok_per_s", "p95_ms", "p99_ms",

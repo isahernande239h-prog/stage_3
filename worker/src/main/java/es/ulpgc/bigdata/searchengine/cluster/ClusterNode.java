@@ -38,9 +38,10 @@ public final class ClusterNode implements AutoCloseable {
     public static final String POSTINGS = "postings";        // design B
     public static final String CATALOG = "catalog";          // design B (replicated map)
     public static final String COUNTERS = "counters";
+    public static final String REPLICA_PROGRESS = "replica-progress";   // design A
     public static final String CRAWL_QUEUE = "crawl-queue";
     public static final String INDEX_QUEUE = "index-queue";
-    static final List<String> MAPS = List.of(TASKS, DOCUMENTS, PUBLISHED, UPDATES, POSTINGS, COUNTERS);
+    static final List<String> MAPS = List.of(TASKS, DOCUMENTS, PUBLISHED, UPDATES, POSTINGS, COUNTERS, REPLICA_PROGRESS);
 
     private final HazelcastInstance hz;
     private final WorkerSettings settings;
@@ -139,6 +140,13 @@ public final class ClusterNode implements AutoCloseable {
     public Set<String> aliveOwners() {
         Set<String> ids = new LinkedHashSet<>();
         for (Member m : hz.getCluster().getMembers()) ids.add(m.getAttribute("incarnation"));
+        return ids;
+    }
+
+    /** Worker ids of the members that are in the cluster now. */
+    public Set<String> aliveWorkerIds() {
+        Set<String> ids = new LinkedHashSet<>();
+        for (Member m : hz.getCluster().getMembers()) ids.add(m.getAttribute("worker"));
         return ids;
     }
 

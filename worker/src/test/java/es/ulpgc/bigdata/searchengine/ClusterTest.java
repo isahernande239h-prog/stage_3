@@ -102,7 +102,10 @@ class ClusterTest {
         assertEquals(12, w2.board().submit(ids).get("added"));
         assertEquals(12, w3.board().submit(ids).get("already_known"));
         waitFor("all books indexed", () -> ((Integer) w1.board().counts().get("indexed")) == 12);
-        for (Worker w : List.of(w1, w2, w3)) waitFor(w.settings().workerId() + " ready", () -> w.readiness().ready());
+        for (Worker w : List.of(w1, w2, w3)) {
+            waitFor(w.settings().workerId() + " ready", () -> w.readiness().ready());
+            waitFor(w.settings().workerId() + " sees 12 books", () -> w.index().books().size() == 12);
+        }
 
         // every search worker gives the same answer, whatever node it is on
         Map<String, List<Object>> expected = new java.util.HashMap<>();
@@ -113,7 +116,9 @@ class ClusterTest {
         }
         assertEquals(2, expected.get("king england").size());
 
-        // a member dies without warning: no document or task is lost (1 backup)
+        // a member dies without warning: no document or task is lost (1 backup), as long as the
+        // backups were in sync when it happened (cluster safe)
+        waitFor("cluster safe", () -> w2.cluster().hz().getPartitionService().isClusterSafe());
         w1.crash();
         waitFor("w1 out of the cluster", () -> w2.cluster().members().size() == 2);
         for (int id : ids) {

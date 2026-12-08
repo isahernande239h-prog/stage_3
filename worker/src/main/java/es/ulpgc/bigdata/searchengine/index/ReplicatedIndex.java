@@ -29,6 +29,10 @@ import java.util.concurrent.TimeUnit;
  * fetches whatever is missing (that also covers the first start-up and events lost while the
  * node was cut off). A new worker therefore builds its copy on its own, without copying files.
  * Visibility: a book can be found on a worker once that worker has applied its update.
+ * Readiness: the copy has been built, the sync is making progress, and the copy is not more than
+ * READY_MAX_LAG books behind the most up-to-date copy of the cluster ("replica-progress" map).
+ * It is compared with the other copies and not with "published", because during a big ingestion
+ * every copy is behind the publication log for a while and they would all leave the pool at once.
  */
 public class ReplicatedIndex implements IndexBackend {
     private static final Logger log = LoggerFactory.getLogger(ReplicatedIndex.class);
@@ -40,11 +44,14 @@ public class ReplicatedIndex implements IndexBackend {
     private final LocalReplica replica;
     private final int maxLag;
     private final IMap<Integer, BookUpdate> updates;
+    private final IMap<String, Integer> progress;
+    private final String workerId;
     private final LinkedBlockingQueue<Integer> pending = new LinkedBlockingQueue<>();
 
     private volatile boolean serving;
     private volatile boolean bootstrapped;
     private volatile long lastFullSync;
+    private volatile long lastProgress;
     private volatile long appliedTotal;
     private Thread syncThread;
     private UUID listener;
@@ -54,6 +61,8 @@ public class ReplicatedIndex implements IndexBackend {
         this.replica = new LocalReplica(settings.dataDir());
         this.maxLag = settings.readyMaxLag();
         this.updates = cluster.hz().getMap(ClusterNode.UPDATES);
+        this.progress = cluster.hz().getMap(ClusterNode.REPLICA_PROGRESS);
+        this.workerId = settings.workerId();
     }
 
     @Override
@@ -72,6 +81,7 @@ public class ReplicatedIndex implements IndexBackend {
         if (serving) return;
         serving = true;
         bootstrapped = false;
+        lastProgress = System.currentTimeMillis();
         listener = updates.addEntryListener(new Listener(), false);
         syncThread = new Thread(this::syncLoop, "replica-sync");
         syncThread.setDaemon(true);
@@ -85,6 +95,7 @@ public class ReplicatedIndex implements IndexBackend {
         try {
             if (listener != null) updates.removeEntryListener(listener);
             syncThread.join(10_000);
+            progress.delete(workerId);
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
         } catch (RuntimeException e) {
@@ -143,11 +154,28 @@ public class ReplicatedIndex implements IndexBackend {
         if (!bootstrapped) log.info("local copy ready: {} books", replica.count());
         bootstrapped = true;
         lastFullSync = System.currentTimeMillis();
+        reportProgress();
     }
 
     private void fetchAndApply(Set<Integer> ids) throws Exception {
         Map<Integer, BookUpdate> found = updates.getAll(ids);
         if (!found.isEmpty()) appliedTotal += replica.apply(new ArrayList<>(found.values()));
+        reportProgress();
+    }
+
+    private void reportProgress() {
+        lastProgress = System.currentTimeMillis();
+        if (bootstrapped) progress.setAsync(workerId, replica.count());
+    }
+
+    /** Books that the most up-to-date copy of a live worker has and this one doesn't. */
+    private int behindBest() {
+        int mine = replica.count(), best = mine;
+        Set<String> alive = cluster.aliveWorkerIds();
+        for (Map.Entry<String, Integer> e : progress.entrySet()) {
+            if (alive.contains(e.getKey())) best = Math.max(best, e.getValue());
+        }
+        return best - mine;
     }
 
     private int lag() {
@@ -170,14 +198,16 @@ public class ReplicatedIndex implements IndexBackend {
         d.put("books_local", replica.count());
         if (!serving) return new Readiness(false, "search role is off", d);
         if (!bootstrapped) return new Readiness(false, "building the local copy", d);
-        int lag = lag();
-        d.put("lag_books", lag);
-        long sinceSync = System.currentTimeMillis() - lastFullSync;
-        d.put("last_sync_ms_ago", sinceSync);
-        if (sinceSync > STALLED_MS) return new Readiness(false, "sync stalled", d);
-        if (lag > maxLag) return new Readiness(false, "local copy is " + lag + " books behind", d);
+        d.put("lag_books", lag());
+        int behind = behindBest();
+        d.put("behind_best_copy", behind);
+        long idle = System.currentTimeMillis() - lastProgress;
+        d.put("last_progress_ms_ago", idle);
+        if (idle > STALLED_MS) return new Readiness(false, "sync stalled", d);
+        if (behind > maxLag) return new Readiness(false, "local copy is " + behind + " books behind the best copy", d);
         return new Readiness(true, "ok", d);
     }
+
 
     @Override
     public Map<String, Object> status() {
