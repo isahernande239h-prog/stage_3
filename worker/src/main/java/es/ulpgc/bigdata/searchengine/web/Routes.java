@@ -9,6 +9,7 @@ import es.ulpgc.bigdata.searchengine.Worker;
 import es.ulpgc.bigdata.searchengine.WorkerSettings;
 import es.ulpgc.bigdata.searchengine.cluster.Document;
 import es.ulpgc.bigdata.searchengine.cluster.Task;
+import es.ulpgc.bigdata.searchengine.index.BookInfo;
 import es.ulpgc.bigdata.searchengine.index.IndexBackend;
 import es.ulpgc.bigdata.searchengine.search.SearchParams;
 import io.javalin.Javalin;
@@ -115,6 +116,7 @@ public final class Routes {
             ctx.json(t);
         });
         app.get("/internal/documents/{book_id}", ctx -> ctx.json(document(w, Server.bookId(ctx.pathParam("book_id")))));
+        app.get("/internal/index/summary", ctx -> ctx.json(indexSummary(w)));
         app.get("/internal/published", ctx -> ctx.json(Map.of("books", w.cluster().published().size())));
         app.get("/internal/published/all", ctx -> ctx.json(new LinkedHashMap<>(w.cluster().published())));
         return app;
@@ -141,6 +143,28 @@ public final class Routes {
         body.put("crawled_at", d.crawledAt());
         body.put("partition", w.cluster().hz().getPartitionService().getPartition(bookId).getPartitionId());
         body.put("owner", owner == null ? null : owner.getAttribute("worker"));
+        return body;
+    }
+
+    /**
+     * What this worker can see of the index: books, tokens, postings and a digest of the
+     * (book, version, terms, tokens) list. Two backends with the same digest serve the same state.
+     */
+    private static Map<String, Object> indexSummary(Worker w) throws Exception {
+        long tokens = 0, postings = 0;
+        StringBuilder sb = new StringBuilder();
+        for (BookInfo b : new java.util.TreeMap<>(w.index().books()).values()) {
+            tokens += b.tokens();
+            postings += b.terms();
+            sb.append(b.bookId()).append(':').append(b.terms()).append(':').append(b.tokens()).append('\n');
+        }
+        Map<String, Object> body = new LinkedHashMap<>();
+        body.put("worker", w.settings().workerId());
+        body.put("design", w.settings().design());
+        body.put("books", w.index().books().size());
+        body.put("tokens", tokens);
+        body.put("postings", postings);
+        body.put("digest", Document.sha256(sb.toString().getBytes(java.nio.charset.StandardCharsets.UTF_8)).substring(0, 16));
         return body;
     }
 

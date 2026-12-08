@@ -12,5 +12,6 @@
 
     <modules>
         <module>worker</module>
+        <module>loadgen</module>
     </modules>
 </project>
