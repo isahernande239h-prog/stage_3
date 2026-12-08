@@ -1,0 +1,20 @@
+{
+  "comment": "Design A on one machine (3 workers + gateway on 127.0.0.1). Only for development: it is not a cluster.",
+  "design": "replicated",
+  "cluster_name": "search-engine",
+  "backup_count": 1,
+  "corpus_cache": "sample_data/raw",
+  "gateway": {"node": "local", "nginx_port": 8080, "consul_port": 8500, "mirror_port": 8765},
+  "worker_defaults": {"heap": "384m", "crawl_threads": 2, "index_threads": 2, "http_threads": 0,
+                      "roles": "crawl,index,search", "ready_max_lag": 25, "lease_seconds": 60},
+  "nodes": {
+    "local": {
+      "host": "127.0.0.1",
+      "workers": [
+        {"id": "w1", "port": 8081},
+        {"id": "w2", "port": 8082},
+        {"id": "w3", "port": 8083}
+      ]
+    }
+  }
+}

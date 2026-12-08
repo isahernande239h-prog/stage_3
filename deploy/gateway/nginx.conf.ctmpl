@@ -1,0 +1,73 @@
+# nginx.conf of the gateway. consul-template renders it from this file every time the set of
+# healthy "search" instances in Consul changes, and then reloads nginx. Paths are relative to the
+# prefix nginx is started with (nginx -p <run dir>), so the same file works on any machine.
+
+worker_processes auto;
+pid logs/nginx.pid;
+error_log logs/error.log warn;
+
+events {
+    worker_connections 4096;
+}
+
+http {
+    client_body_temp_path temp/client_body;
+    proxy_temp_path temp/proxy;
+    fastcgi_temp_path temp/fastcgi;
+    uwsgi_temp_path temp/uwsgi;
+    scgi_temp_path temp/scgi;
+
+    # one line per request: which backend answered it, with the request id it got
+    log_format routing '$time_iso8601 $request_id $status $upstream_addr $upstream_status '
+                       '$request_time "$request_uri"';
+    access_log logs/access.log routing buffer=64k flush=1s;
+
+    # instances whose readiness check is passing in Consul (rendered at {{ timestamp }})
+    upstream search_backends {
+        {{- range service "search|passing" }}
+        server {{ .Address }}:{{ .Port }} max_fails=1 fail_timeout=2s;  # {{ .ID }}
+        {{- else }}
+        server 127.0.0.1:9 down;  # no healthy instance
+        {{- end }}
+        keepalive 64;
+    }
+
+    server {
+        listen {{ env "GATEWAY_PORT" }};
+
+        proxy_http_version 1.1;
+        proxy_set_header Connection "";
+        proxy_set_header X-Request-Id $request_id;
+        proxy_connect_timeout 1s;
+        proxy_read_timeout 5s;
+        # if a backend fails before answering, the request is tried once on another one
+        proxy_next_upstream error timeout http_502 http_503;
+        proxy_next_upstream_tries 2;
+        proxy_hide_header X-Request-Id;   # the worker echoes it; nginx sets it even when no backend answers
+        add_header X-Request-Id $request_id always;
+        add_header X-Upstream $upstream_addr always;
+
+        # public API: /api/<route> -> /<route> on a search worker
+        location = /api/search {
+            proxy_pass http://search_backends/search;
+        }
+        location = /api/search/filters {
+            proxy_pass http://search_backends/search/filters;
+        }
+        location /api/books/ {
+            proxy_pass http://search_backends/books/;
+        }
+
+        # routing pool as rendered from Consul (for the experiments, not part of the API)
+        location = /gateway/backends {
+            default_type text/plain;
+            return 200 "rendered {{ timestamp }}\n{{ range service "search|passing" }}{{ .ID }} {{ .Address }}:{{ .Port }}\n{{ end }}";
+        }
+
+        # everything else, including the workers' /internal routes, is not exposed
+        location / {
+            default_type application/json;
+            return 404 '{"error": {"code": "not_found", "message": "unknown route"}}';
+        }
+    }
+}
