@@ -17,6 +17,7 @@ import java.util.Arrays;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.TreeMap;
 import java.util.concurrent.ConcurrentHashMap;
 
 /**
@@ -44,6 +45,7 @@ public class LocalReplica implements AutoCloseable {
             cfg.setJournalMode(SQLiteConfig.JournalMode.WAL);
             cfg.setSynchronous(SQLiteConfig.SynchronousMode.NORMAL);
             cfg.setBusyTimeout(30_000);
+            cfg.setCacheSize(-65_536);   // 64 MB of pages instead of the default 2 MB
             writer = cfg.createConnection("jdbc:sqlite:" + file);
             try (Statement st = writer.createStatement()) {
                 st.executeUpdate("""
@@ -81,7 +83,8 @@ public class LocalReplica implements AutoCloseable {
             for (BookUpdate u : todo) {
                 del.setInt(1, u.bookId());
                 del.executeUpdate();
-                for (Map.Entry<String, Integer> e : u.tf().entrySet()) {
+                // in term order: the rows go to neighbouring pages of the (term, book_id) tree
+                for (Map.Entry<String, Integer> e : new TreeMap<>(u.tf()).entrySet()) {
                     ins.setString(1, e.getKey());
                     ins.setInt(2, u.bookId());
                     ins.setInt(3, e.getValue());
