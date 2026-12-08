@@ -1,0 +1,10 @@
+target/
+data/
+runs/
+*.log
+__pycache__/
+.DS_Store
+.idea/
+.vscode/
+*.iml
+dependency-reduced-pom.xml
