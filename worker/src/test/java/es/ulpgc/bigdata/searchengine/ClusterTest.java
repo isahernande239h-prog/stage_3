@@ -131,6 +131,9 @@ class ClusterTest {
         w2.cluster().tasks().put(999_999, Task.queued(999_999, 0).claim("ghost", Long.MAX_VALUE, 0));
         waitFor("ghost task retried", () -> w2.cluster().tasks().get(999_999).state() == Task.State.FAILED);
         assertEquals("not_found", w2.cluster().tasks().get(999_999).error());
+        // the same if the owner was an earlier run of a worker id that is in the cluster again
+        w2.cluster().tasks().put(999_998, Task.queued(999_998, 0).claim("w2@earlier-run", Long.MAX_VALUE, 0));
+        waitFor("task of the earlier w2 retried", () -> w2.cluster().tasks().get(999_998).state() == Task.State.FAILED);
 
         // a new worker gets the index state on its own (design A copies it, design B reads it)
         Worker w4 = startWorker(design, "w4");

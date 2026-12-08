@@ -16,8 +16,9 @@ class TaskTest {
         assertTrue(t.claimable(Task.Phase.CRAWL));
         assertFalse(t.claimable(Task.Phase.INDEX));
 
-        Task crawling = t.claim("w1", 100, 1);
+        Task crawling = t.claim("w1@k3x9", 100, 1);
         assertEquals(Task.State.CRAWLING, crawling.state());
+        assertEquals("w1@k3x9", crawling.owner());
         assertEquals("crawl-1342-1", crawling.attemptId());
         assertFalse(crawling.claimable(Task.Phase.CRAWL));   // nobody else can take it
 

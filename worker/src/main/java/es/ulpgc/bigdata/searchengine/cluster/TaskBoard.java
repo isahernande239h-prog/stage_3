@@ -1,13 +1,18 @@
 package es.ulpgc.bigdata.searchengine.cluster;
 
 import com.hazelcast.collection.IQueue;
+import com.hazelcast.map.EntryProcessor;
 import com.hazelcast.map.IMap;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
+import java.util.ArrayList;
 import java.util.Collection;
+import java.util.Collections;
 import java.util.EnumMap;
 import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
+import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
@@ -41,21 +46,29 @@ public class TaskBoard {
 
     /** Adds books to crawl. A book that is already known is ignored, so nothing is downloaded twice. */
     public Map<String, Object> submit(Collection<Integer> bookIds) {
-        IMap<Integer, Task> tasks = cluster.tasks();
         long now = System.currentTimeMillis();
-        int added = 0, known = 0;
-        for (int id : bookIds) {
-            if (tasks.putIfAbsent(id, Task.queued(id, now)) == null) {
-                cluster.crawlQueue().offer(id);
-                added++;
-            } else {
-                known++;
-            }
-        }
+        // one call for all the books: Hazelcast groups the keys by partition and runs the
+        // processor where each entry lives, so a book that already has a task is left alone
+        Map<Integer, Boolean> result = cluster.tasks().executeOnKeys(new LinkedHashSet<>(bookIds), new AddIfAbsent(now));
+        List<Integer> added = new ArrayList<>();
+        result.forEach((id, isNew) -> {
+            if (isNew) added.add(id);
+        });
+        Collections.sort(added);
+        if (!added.isEmpty()) cluster.crawlQueue().addAll(added);
         Map<String, Object> body = new LinkedHashMap<>();
-        body.put("added", added);
-        body.put("already_known", known);
+        body.put("added", added.size());
+        body.put("already_known", bookIds.size() - added.size());
         return body;
+    }
+
+    record AddIfAbsent(long now) implements EntryProcessor<Integer, Task, Boolean> {
+        @Override
+        public Boolean process(Map.Entry<Integer, Task> entry) {
+            if (entry.getValue() != null) return false;
+            entry.setValue(Task.queued(entry.getKey(), now));
+            return true;
+        }
     }
 
     /** Takes the next step of the book if nobody else has it. */
@@ -64,7 +77,7 @@ public class TaskBoard {
         Task current = tasks.get(bookId);
         if (current == null || !current.claimable(phase)) return Optional.empty();
         long now = System.currentTimeMillis();
-        Task mine = current.claim(worker, now + leaseMs, now);
+        Task mine = current.claim(cluster.incarnation(), now + leaseMs, now);
         return tasks.replace(bookId, current, mine) ? Optional.of(mine) : Optional.empty();
     }
 
@@ -122,7 +135,7 @@ public class TaskBoard {
      */
     public int reap() {
         IMap<Integer, Task> tasks = cluster.tasks();
-        Set<String> alive = cluster.aliveWorkers();
+        Set<String> alive = cluster.aliveOwners();
         long now = System.currentTimeMillis();
         boolean crawlIdle = cluster.crawlQueue().isEmpty();
         boolean indexIdle = cluster.indexQueue().isEmpty();

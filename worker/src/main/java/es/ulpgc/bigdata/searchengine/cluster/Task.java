@@ -44,20 +44,24 @@ public record Task(int bookId, State state, String owner, long leaseUntil, int a
         return (phase() == Phase.CRAWL ? "crawl-" : "index-") + bookId + "-" + attempts;
     }
 
-    public Task claim(String worker, long leaseUntil, long now) {
+    /**
+     * owner is the worker id plus the start of that process (e.g. w3@mf2k9x1c), so the steps of a
+     * worker that died are not mistaken for steps of the same worker started again.
+     */
+    public Task claim(String owner, long leaseUntil, long now) {
         State running = state == State.QUEUED ? State.CRAWLING : State.INDEXING;
-        return new Task(bookId, running, worker, leaseUntil, attempts + 1, crawlTask, crawledBy, crawledAt,
+        return new Task(bookId, running, owner, leaseUntil, attempts + 1, crawlTask, crawledBy, crawledAt,
                 indexTask, indexedBy, indexedAt, version, null, createdAt, now);
     }
 
     public Task crawled(long now) {
-        return new Task(bookId, State.CRAWLED, null, 0, 0, attemptId(), owner, now,
+        return new Task(bookId, State.CRAWLED, null, 0, 0, attemptId(), workerOf(owner), now,
                 indexTask, indexedBy, indexedAt, version, null, createdAt, now);
     }
 
     public Task indexed(long version, long now) {
         return new Task(bookId, State.INDEXED, null, 0, 0, crawlTask, crawledBy, crawledAt,
-                attemptId(), owner, now, version, null, createdAt, now);
+                attemptId(), workerOf(owner), now, version, null, createdAt, now);
     }
 
     /** Gives the step back so another worker can take it (the attempt is still counted). */
@@ -82,6 +86,11 @@ public record Task(int bookId, State state, String owner, long leaseUntil, int a
     public Task restoredCrawl(String worker, long now) {
         return new Task(bookId, State.CRAWLED, null, 0, 0, "restore-" + bookId, worker, now,
                 indexTask, indexedBy, indexedAt, version, null, createdAt, now);
+    }
+
+    public static String workerOf(String owner) {
+        int at = owner.indexOf('@');
+        return at < 0 ? owner : owner.substring(0, at);
     }
 
     public Task touched(long now) {

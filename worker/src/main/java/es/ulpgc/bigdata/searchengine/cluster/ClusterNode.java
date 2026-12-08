@@ -43,17 +43,20 @@ public final class ClusterNode implements AutoCloseable {
 
     private final HazelcastInstance hz;
     private final WorkerSettings settings;
+    private final String incarnation;
 
-    private ClusterNode(HazelcastInstance hz, WorkerSettings settings) {
+    private ClusterNode(HazelcastInstance hz, WorkerSettings settings, String incarnation) {
         this.hz = hz;
         this.settings = settings;
+        this.incarnation = incarnation;
     }
 
     public static ClusterNode start(WorkerSettings s) {
-        return new ClusterNode(Hazelcast.newHazelcastInstance(config(s)), s);
+        String incarnation = s.workerId() + "@" + Long.toString(System.currentTimeMillis(), 36);
+        return new ClusterNode(Hazelcast.newHazelcastInstance(config(s, incarnation)), s, incarnation);
     }
 
-    static Config config(WorkerSettings s) {
+    static Config config(WorkerSettings s, String incarnation) {
         Config c = new Config();
         c.setClusterName(s.clusterName() + "-" + s.design());   // the two designs never mix
         c.setInstanceName(s.workerId());
@@ -79,6 +82,7 @@ public final class ClusterNode implements AutoCloseable {
         c.addQueueConfig(new QueueConfig(INDEX_QUEUE).setBackupCount(s.backupCount()));
 
         c.getMemberAttributeConfig().setAttribute("worker", s.workerId());
+        c.getMemberAttributeConfig().setAttribute("incarnation", incarnation);
         c.getMemberAttributeConfig().setAttribute("node", s.node());
         c.getMemberAttributeConfig().setAttribute("http", s.host() + ":" + s.port());
         return c;
@@ -125,10 +129,16 @@ public final class ClusterNode implements AutoCloseable {
     }
 
     /** Worker ids of the members that are in the cluster right now. */
-    public Set<String> aliveWorkers() {
+    /** Owners (worker id + process start) of the members that are in the cluster now. */
+    public Set<String> aliveOwners() {
         Set<String> ids = new LinkedHashSet<>();
-        for (Member m : hz.getCluster().getMembers()) ids.add(m.getAttribute("worker"));
+        for (Member m : hz.getCluster().getMembers()) ids.add(m.getAttribute("incarnation"));
         return ids;
+    }
+
+    /** This process as a task owner: the worker id plus when it started. */
+    public String incarnation() {
+        return incarnation;
     }
 
     public List<Map<String, Object>> members() {
