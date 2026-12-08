@@ -193,7 +193,8 @@ def start(cfg, node, only=None):
     if not jar.exists():
         sys.exit("worker/target/worker.jar not found: run mvn install first")
     java = os.environ.get("JAVA", "java")
-    mine = [w for w in workers(cfg) if w["node"] == node and only in (None, w["id"])]
+    # a spare worker ("spare": true) only starts when it is named, to show a new instance joining
+    mine = [w for w in workers(cfg) if w["node"] == node and (only == w["id"] or (only is None and not w.get("spare")))]
     if mine:
         print(f"workers on {node} (design {cfg['design']}):")
     for w in mine:

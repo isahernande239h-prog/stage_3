@@ -1,5 +1,5 @@
 {
-  "comment": "Design A on one machine (3 workers + gateway on 127.0.0.1). Only for development: it is not a cluster.",
+  "comment": "Design A on one machine (3 workers, a spare one for the join test, and the gateway on 127.0.0.1). Only for development: it is not a cluster.",
   "design": "replicated",
   "cluster_name": "search-engine",
   "backup_count": 1,
@@ -13,7 +13,8 @@
       "workers": [
         {"id": "w1", "port": 8081},
         {"id": "w2", "port": 8082},
-        {"id": "w3", "port": 8083}
+        {"id": "w3", "port": 8083},
+        {"id": "w4", "port": 8084, "spare": true}
       ]
     }
   }

@@ -123,7 +123,12 @@ public class Worker implements AutoCloseable {
         body.put("address", settings.host() + ":" + port());
         body.put("design", settings.design());
         body.put("roles", roles);
-        body.put("threads", Map.of("crawl", crawler.threads(), "index", indexer.threads()));
+        Map<String, Object> threads = new LinkedHashMap<>();
+        threads.put("crawl", crawler.threads());
+        threads.put("index", indexer.threads());
+        threads.put("http_max", settings.httpThreads() > 0 ? settings.httpThreads() : 250);   // Javalin default 8-250
+        body.put("threads", threads);
+        body.put("heap_max_MB", Runtime.getRuntime().maxMemory() / (1024 * 1024));
         body.put("started_at", started.toString());
         body.put("pid", ProcessHandle.current().pid());
         body.put("done", activity.counters());

@@ -10,7 +10,13 @@ from pathlib import Path
 REPO = Path(__file__).resolve().parent.parent
 RESULTS = REPO / "results"
 sys.path.insert(0, str(REPO / "scripts"))
-from node import load, workers, gateway_host  # noqa: E402,F401
+import node  # noqa: E402
+from node import load, gateway_host  # noqa: E402,F401
+
+
+def workers(cfg, include_spare=False):
+    """Workers of the deployment file. Spare workers only start in the join test (bench/join.py)."""
+    return [w for w in node.workers(cfg) if include_spare or not w.get("spare")]
 
 
 def log(msg):
@@ -32,6 +38,17 @@ def post(url, body, timeout=30.0):
 def try_get(url, timeout=1.0):
     try:
         return get(url, timeout)
+    except (urllib.error.URLError, OSError, ValueError):
+        return None
+
+
+def ready_state(w, timeout=0.3):
+    """True if the worker is ready, False if it answers but is not ready (503), None if it doesn't answer."""
+    try:
+        with urllib.request.urlopen(worker_url(w) + "/internal/ready", timeout=timeout) as r:
+            return json.loads(r.read()).get("ready", False)
+    except urllib.error.HTTPError as e:
+        return False if e.code == 503 else None
     except (urllib.error.URLError, OSError, ValueError):
         return None
 

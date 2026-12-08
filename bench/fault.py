@@ -36,8 +36,8 @@ import urllib.request
 from pathlib import Path
 
 import integrity
-from lib import (REPO, consul_url, gateway_url, get, ids_from, load, log, post, register_run, run_dir, try_get,
-                 worker_url, workers, write_json)
+from lib import (REPO, consul_url, gateway_url, get, ids_from, load, log, post, ready_state, register_run, run_dir,
+                 try_get, worker_url, workers, write_json)
 import node
 
 
@@ -52,18 +52,17 @@ def text(url, timeout=1.0):
 class Monitor(threading.Thread):
     """Samples the state of the cluster every `every` seconds until stopped."""
 
-    def __init__(self, cfg, every=0.5):
+    def __init__(self, cfg, every=0.5, include_spare=False):
         super().__init__(daemon=True)
-        self.cfg, self.every, self.rows = cfg, every, []
+        self.cfg, self.every, self.rows, self.spare = cfg, every, [], include_spare
         self.stopped = threading.Event()
 
     def sample(self):
-        ws = workers(self.cfg)
+        ws = workers(self.cfg, self.spare)
         ready, members, tasks = {}, None, None
         for w in ws:
-            r = try_get(worker_url(w) + "/internal/ready", timeout=0.3)
-            ready[w["id"]] = None if r is None else r.get("ready")
-            if members is None and r is not None:
+            ready[w["id"]] = ready_state(w)
+            if members is None and ready[w["id"]] is not None:
                 m = try_get(worker_url(w) + "/internal/members", timeout=1)
                 members = None if m is None else sorted(x["worker"] for x in m)
                 tasks = try_get(worker_url(w) + "/internal/tasks", timeout=1)
@@ -79,6 +78,13 @@ class Monitor(threading.Thread):
             t = time.time()
             self.rows.append(self.sample())
             self.stopped.wait(max(0.0, self.every - (time.time() - t)))
+
+
+def monitor_row(r, t0):
+    return [round(r["epoch"] - t0, 2), " ".join(r["members"] or []),
+            " ".join(k for k, v in sorted(r["consul"].items()) if v == "passing"), " ".join(r["pool"]),
+            " ".join(k for k, v in sorted(r["ready"].items()) if v is not None),
+            " ".join(k for k, v in sorted(r["ready"].items()) if v)]
 
 
 def first_after(rows, t, cond):
@@ -216,11 +222,9 @@ def main():
     rows = mon.rows
     with open(out / "monitor.csv", "w", newline="") as f:
         wr = csv.writer(f)
-        wr.writerow(["t_s", "members", "consul_passing", "pool", "ready", "tasks"])
+        wr.writerow(["t_s", "members", "consul_passing", "pool", "http_up", "ready", "tasks"])
         for r in rows:
-            wr.writerow([round(r["epoch"] - t0, 2), " ".join(r["members"] or []),
-                         " ".join(k for k, v in sorted(r["consul"].items()) if v == "passing"), " ".join(r["pool"]),
-                         " ".join(k for k, v in sorted(r["ready"].items()) if v), json.dumps(r["tasks"])])
+            wr.writerow(monitor_row(r, t0) + [json.dumps(r["tasks"])])
 
     per_victim = {}
     for v in vids:
