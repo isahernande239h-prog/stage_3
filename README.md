@@ -1,5 +1,7 @@
 # Stage 3 - Distributed search cluster
 
+[![tests](https://github.com/isahernande239h-prog/stage_3/actions/workflows/tests.yml/badge.svg)](https://github.com/isahernande239h-prog/stage_3/actions/workflows/tests.yml)
+
 Third stage of the Big Data project (Degree in Data Science and Engineering, ULPGC). The search
 engine from [stage 1](https://github.com/isahernande239h-prog/stage_1) and
 [stage 2](https://github.com/isahernande239h-prog/stage_2) now runs as a cluster of several
