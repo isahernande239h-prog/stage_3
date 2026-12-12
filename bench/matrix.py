@@ -1,6 +1,6 @@
 """Node-by-task matrix and inventory of the deployment.
 
-    python bench/matrix.py --config deploy/lab/shared-3m.json --run-id B-matrix-3m
+    python bench/matrix.py --config deploy/lab/shared-2m-2w.json --run-id B-2m-2w-matrix
 
 Run it after an ingestion (bench/ingest.py). It writes to results/<run-id>/:
 - inventory.csv: for every application worker, the machine, host, pid, roles and internal threads

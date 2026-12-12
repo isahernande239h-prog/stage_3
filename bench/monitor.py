@@ -1,6 +1,6 @@
 """Resource usage of one machine during an experiment (needs psutil: pip install psutil).
 
-    python bench/monitor.py --config deploy/lab/shared-3m.json --node pc2 --run-id B-search-3n --duration 300
+    python bench/monitor.py --config deploy/lab/shared-2m-2w.json --node pc2 --run-id B-2m-2w-res --duration 300
 
 Run it on every machine at the same time as the experiment. Every --every seconds it writes a row to
 results/<run-id>/resources_<node>.csv with the CPU and memory of the machine, the network traffic

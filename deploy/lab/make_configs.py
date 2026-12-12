@@ -3,14 +3,18 @@
     cp deploy/lab/machines.example.json deploy/lab/machines.json   (and edit the IPs)
     python deploy/lab/make_configs.py
 
-For each design (replicated = A, shared = B) it writes deploy/lab/<design>-<config>.json:
+For each design (replicated = A, shared = B) it writes deploy/lab/<design>-<config>.json, where N
+is the number of machines and W is workers_per_machine:
     baseline   one machine, one worker with every role (the reference point)
-    2m         the first two machines, workers_per_machine workers each, every role
-    <N>m       all the machines (N >= 3), workers_per_machine workers each, every role, plus a spare
-               worker on the last machine that only starts in the "new instance joins" test
-    <N>m-b2    the same with 2 backups of every partition (for the loss of two machines at once)
-    split      all the machines; on each one, the first worker only searches and the others only
-               crawl and index (each service still has instances on several machines)
+    Nm-1w      all the machines, one worker each, every role (machine scaling from the baseline)
+    Nm-Ww      all the machines, W workers each, every role, plus a spare worker on the last machine
+               that only starts in the "new instance joins" test (the main config of the experiments)
+    Nm-<W+1>w  all the machines, W + 1 workers each (process scaling: same computers, more workers)
+    2m-Ww      only with N >= 3: the first two machines, W workers each
+    Nm-Ww-b2   only with N >= 3: 2 backups of every partition (for the loss of two machines at once)
+    split      all the machines, W >= 2; on each one, the first worker only searches and the others
+               only crawl and index (each service still has instances on several machines)
+With two machines and W = 2 that is baseline, 2m-1w, 2m-2w, 2m-3w and split.
 The gateway machine also runs Consul, nginx and the mirror in every config.
 """
 import json
@@ -59,10 +63,15 @@ def main():
     order = [m["gateway"]] + [p for p in pcs if p != m["gateway"]]
     w = m.get("workers_per_machine", 2)
     n = len(pcs)
-    configs = {"baseline": dict(machines=order[:1], per_machine=1), "2m": dict(machines=order[:2], per_machine=w)}
+    if n < 2:
+        raise SystemExit("at least two machines are needed (each service on two computers)")
+    configs = {"baseline": dict(machines=order[:1], per_machine=1)}
     if n >= 3:
-        configs[f"{n}m"] = dict(machines=order, per_machine=w, spare=True)
-        configs[f"{n}m-b2"] = dict(machines=order, per_machine=w, backups=2)
+        configs[f"2m-{w}w"] = dict(machines=order[:2], per_machine=w)
+    for k in sorted({1, w, w + 1}):
+        configs[f"{n}m-{k}w"] = dict(machines=order, per_machine=k, spare=(k == w))
+    if n >= 3:
+        configs[f"{n}m-{w}w-b2"] = dict(machines=order, per_machine=w, backups=2)
     if w >= 2:
         configs["split"] = dict(machines=order, per_machine=w, split=True)
     for design in ("replicated", "shared"):

@@ -4,13 +4,14 @@ books. Records how the system notices it, routes around it and recovers, and che
     # local deployment: kill -9 of w2 at 20 s, restart it at 50 s
     python bench/fault.py --config deploy/local/shared.json --run-id dev-kill-w2 --kill w2 --restart-local
 
-    # lab: every worker of pc3 at once (fault.py runs on the gateway machine, the kill on pc3)
-    python bench/fault.py --config deploy/lab/shared-3m.json --run-id B-fault-pc3 --victims pc3-w1,pc3-w2 \
-        --fault-cmd "ssh pc3 'cd stage_3 && python3 scripts/node.py kill --config deploy/lab/shared-3m.json --node pc3'" \
-        --restore-cmd "ssh pc3 'cd stage_3 && python3 scripts/node.py start --config deploy/lab/shared-3m.json --node pc3'"
+    # lab: every worker of pc2 at once (fault.py runs on a client machine, the kill on pc2)
+    python bench/fault.py --config deploy/lab/shared-2m-2w.json --run-id B-2m-2w-fault-r1 --victims pc2-w1,pc2-w2 \
+        --fault-cmd "ssh pc2 'cd stage_3 && python3 scripts/node.py kill --config deploy/lab/shared-2m-2w.json --node pc2'" \
+        --restore-cmd "ssh pc2 'cd stage_3 && python3 scripts/node.py start --config deploy/lab/shared-2m-2w.json --node pc2'"
 
-    # by hand (unplugging the network cable, switching the machine off...)
-    python bench/fault.py --config deploy/lab/shared-3m.json --run-id B-fault-cable --victims pc3-w1,pc3-w2 --manual
+    # without ssh: the kill and the restart are done by hand on pc2 when the script asks (press Enter)
+    python bench/fault.py --config deploy/lab/shared-2m-2w.json --run-id B-2m-2w-fault-r1 --victims pc2-w1,pc2-w2 \
+        --manual --manual-restore
 
 Timeline, with this machine's clock:
     0 .. --fault-at       steady load of --rate searches/s through the gateway

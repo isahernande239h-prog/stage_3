@@ -134,23 +134,32 @@ all the workers are on one computer, so it is not a cluster.
 
 ## Deploying on the lab machines
 
+The lab setup uses four computers: two servers and two clients.
+
+| Computer | Name in the files | Runs |
+|---|---|---|
+| server 1 | `pc1` | gateway (Consul, consul-template, nginx and the Gutenberg mirror) and its workers |
+| server 2 | `pc2` | workers (the fault tests take this machine down) |
+| client 1 | - | search load: `search_bench.py`, `fault.py`, `join.py` (always through the gateway) |
+| client 2 | - | ingestion and checks: `ingest.py`, `equivalence.py`, `matrix.py`, `freshness.py` |
+
 1. On every machine: clone the repository and run `mvn install` (or copy the two jars).
-2. On the gateway machine: download the books once, `python3 bench/fetch_corpus.py` (400 books, 1 s
-   between requests, saved in `corpus/`).
-3. Copy `deploy/lab/machines.example.json` to `deploy/lab/machines.json`, write the names and IP
-   addresses of the computers and run `python3 deploy/lab/make_configs.py`. It writes one file per
-   design and configuration (`replicated-3m.json`, `shared-3m.json`, ...). Copy the same files to all
-   the machines.
-4. Start the gateway machine first and then the others, each with its own name:
+2. On server 1 and client 1: put the books in `corpus/`, either with `python3 bench/fetch_corpus.py`
+   (400 books, 1 s between requests) or by copying the folder. Server 1 serves them to the crawlers
+   and client 1 uses them to check the checksums after the fault tests.
+3. Copy `deploy/lab/machines.example.json` to `deploy/lab/machines.json`, write the IP addresses of
+   the two servers and run `python3 deploy/lab/make_configs.py`. It writes one file per design and
+   configuration: `baseline` (one worker on pc1), `2m-1w`, `2m-2w` and `2m-3w` (one, two or three
+   workers on each server) and `split`. Copy the same files to all the machines.
+4. Start the gateway machine first and then the other one, each with its own name:
    ```bash
-   python3 scripts/node.py start --config deploy/lab/shared-3m.json --node pc1   # gateway + its workers
-   python3 scripts/node.py start --config deploy/lab/shared-3m.json --node pc2
-   python3 scripts/node.py start --config deploy/lab/shared-3m.json --node pc3
-   python3 scripts/node.py status --config deploy/lab/shared-3m.json             # from any machine
+   python3 scripts/node.py start --config deploy/lab/shared-2m-2w.json --node pc1   # gateway + its workers
+   python3 scripts/node.py start --config deploy/lab/shared-2m-2w.json --node pc2
+   python3 scripts/node.py status --config deploy/lab/shared-2m-2w.json             # from any machine
    ```
-5. To switch design or configuration: `stop` and `clean` on every machine, then `start` with the
-   other file. The ports used are 8080 (nginx), 8500 (Consul), 8765 (mirror), 8081-8083 (workers)
-   and 5701-5720 (Hazelcast); they must be open between the machines.
+5. To switch design or configuration: `stop` and `clean` on both servers, then `start` with the
+   other file. The ports used are 8080 (nginx), 8500 (Consul), 8765 (mirror), 8081-8084 (workers)
+   and 5701-5720 (Hazelcast); they must be open between the four machines.
 
 ### Configuration of the tools
 
@@ -207,15 +216,29 @@ are used in the ingestion runs and the last 20 in the freshness runs. The querie
 Example of a full run of one configuration:
 
 ```bash
-C=deploy/lab/shared-3m.json
-python3 bench/ingest.py       --config $C --run-id B-3m-ing-r1 --first 380
-python3 bench/equivalence.py  --config $C --run-id B-3m-eq --expected bench/expected_380.json
-python3 bench/matrix.py       --config $C --run-id B-3m-matrix
-python3 bench/search_bench.py --config $C --run-id B-3m-search-r1 --concurrency 1,8,32,64 \
-        --warmup 10 --duration 60 --expected bench/expected_380.json
-python3 bench/freshness.py    --config $C --run-id B-3m-fresh --skip 380 --books 20
-python3 bench/fault.py        --config $C --run-id B-3m-fault-pc3 --skip 400 --victims pc3-w1,pc3-w2 \
-        --fault-cmd "ssh pc3 'cd stage_3 && python3 scripts/node.py kill --config $C --node pc3'" \
-        --restore-cmd "ssh pc3 'cd stage_3 && python3 scripts/node.py start --config $C --node pc3'" \
-        --expected bench/expected_400.json --cache corpus
+C=deploy/lab/shared-2m-2w.json
+python3 bench/monitor.py      --config $C --node pc1 --run-id B-2m-2w-res     # on pc1 (and the same on pc2)
+python3 bench/ingest.py       --config $C --run-id B-2m-2w-ing-r1 --first 380
+python3 bench/equivalence.py  --config $C --run-id B-2m-2w-eq --expected bench/expected_380.json
+python3 bench/matrix.py       --config $C --run-id B-2m-2w-matrix
+python3 bench/search_bench.py --config $C --run-id B-2m-2w-search-r1 --concurrency 1,8,32,64 \
+        --warmup 10 --duration 30 --expected bench/expected_380.json
+python3 bench/freshness.py    --config $C --run-id B-2m-2w-fresh --skip 380 --books 20
+python3 bench/join.py         --config $C --run-id B-2m-2w-join --worker pc2-w3 \
+        --start-cmd "ssh pc2 'cd stage_3 && python3 scripts/node.py start --config $C --node pc2 --worker pc2-w3'"
 ```
+
+Fault test (from a clean deployment with the first 200 books indexed; the other 200 are submitted
+1 s before the fault, so there are crawl and index tasks on the victims when they die):
+
+```bash
+python3 bench/ingest.py --config $C --run-id B-2m-2w-pre-f1 --first 200
+python3 bench/fault.py  --config $C --run-id B-2m-2w-fault-r1 --skip 200 --ingest 200 \
+        --victims pc2-w1,pc2-w2 --fault-at 20 --restore-at 50 --duration 80 --cache corpus \
+        --fault-cmd   "ssh pc2 'cd stage_3 && python3 scripts/node.py kill  --config $C --node pc2'" \
+        --restore-cmd "ssh pc2 'cd stage_3 && python3 scripts/node.py start --config $C --node pc2'"
+python3 bench/equivalence.py --config $C --run-id B-2m-2w-fault-r1-eq --expected bench/expected_400.json
+```
+
+Without ssh between the machines, `join.py --manual` and `fault.py --manual --manual-restore` ask
+for the action to be done by hand on pc2 and for Enter to be pressed at that moment.

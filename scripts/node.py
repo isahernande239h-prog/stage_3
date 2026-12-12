@@ -2,14 +2,14 @@
 
 Every machine runs the same command with its own node name:
 
-    python scripts/node.py start  --config deploy/lab/shared-3m.json --node pc2
-    python scripts/node.py stop   --config deploy/lab/shared-3m.json --node pc2
-    python scripts/node.py status --config deploy/lab/shared-3m.json            (from any machine)
-    python scripts/node.py submit --config deploy/lab/shared-3m.json --ids sample_data/ids.txt
-    python scripts/node.py kill   --config deploy/lab/shared-3m.json --worker pc2-w1   (kill -9, fault tests)
-    python scripts/node.py kill   --config deploy/lab/shared-3m.json --node pc2        (all the workers of pc2)
-    python scripts/node.py start  --config deploy/lab/shared-3m.json --node pc2 --worker pc2-w1   (only one)
-    python scripts/node.py clean  --config deploy/lab/shared-3m.json --node pc2        (delete its data)
+    python scripts/node.py start  --config deploy/lab/shared-2m-2w.json --node pc2
+    python scripts/node.py stop   --config deploy/lab/shared-2m-2w.json --node pc2
+    python scripts/node.py status --config deploy/lab/shared-2m-2w.json            (from any machine)
+    python scripts/node.py submit --config deploy/lab/shared-2m-2w.json --ids sample_data/ids.txt
+    python scripts/node.py kill   --config deploy/lab/shared-2m-2w.json --worker pc2-w1   (kill -9, fault tests)
+    python scripts/node.py kill   --config deploy/lab/shared-2m-2w.json --node pc2        (all the workers of pc2)
+    python scripts/node.py start  --config deploy/lab/shared-2m-2w.json --node pc2 --worker pc2-w1   (only one)
+    python scripts/node.py clean  --config deploy/lab/shared-2m-2w.json --node pc2        (delete its data)
 
 The node marked as gateway also runs the supporting infrastructure: Consul (discovery and
 readiness checks), consul-template + nginx (routing) and the Gutenberg mirror.

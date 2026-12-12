@@ -1,6 +1,6 @@
 """Search benchmark through the gateway, at several concurrency levels.
 
-    python bench/search_bench.py --config deploy/lab/shared-3m.json --run-id B-search-3n-r1 \
+    python bench/search_bench.py --config deploy/lab/shared-2m-2w.json --run-id B-2m-2w-search-r1 \
         --concurrency 1,4,16,64 --warmup 10 --duration 60 --expected bench/expected_400.json
 
 For each level it runs the load generator (loadgen.jar, on this machine) against /api/search and,

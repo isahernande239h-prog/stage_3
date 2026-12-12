@@ -1,6 +1,6 @@
 """Data integrity check: nothing lost, nothing duplicated, nothing stale.
 
-    python bench/integrity.py --config deploy/lab/shared-3m.json --run-id B-int-3n --first 380 \
+    python bench/integrity.py --config deploy/lab/shared-2m-2w.json --run-id B-2m-2w-int --first 380 \
         --cache ~/bd_work/raw_cache --expected bench/expected_380.json
 
 For the books that were submitted (the first --first of --ids) it checks, with the internal API:

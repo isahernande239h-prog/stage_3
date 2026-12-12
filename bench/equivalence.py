@@ -1,6 +1,6 @@
 """Checks that every search backend gives the same answers before comparing speeds.
 
-    python bench/equivalence.py --config deploy/lab/shared-3m.json --run-id B-eq-3n
+    python bench/equivalence.py --config deploy/lab/shared-2m-2w.json --run-id B-2m-2w-eq
     python bench/equivalence.py --config ... --save bench/expected_400.json     (reference results)
     python bench/equivalence.py --config ... --expected bench/expected_400.json  (compare with them)
 

@@ -1,6 +1,6 @@
 """Index freshness: time from a completed index update until every eligible backend returns it.
 
-    python bench/freshness.py --config deploy/lab/shared-3m.json --run-id B-fresh-3n --skip 380 --books 20
+    python bench/freshness.py --config deploy/lab/shared-2m-2w.json --run-id B-2m-2w-fresh --skip 380 --books 20
 
 Takes books of the corpus that are not indexed yet (after the first --skip), submits them one at a
 time and, with this machine's clock:
