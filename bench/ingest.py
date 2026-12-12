@@ -1,7 +1,7 @@
 """Ingestion and indexing benchmark: submits a set of books and measures how fast they are crawled
 and indexed by the whole cluster.
 
-    python bench/ingest.py --config deploy/lab/shared-3m.json --run-id B-ing-3n-r1 [--first 400]
+    python bench/ingest.py --config deploy/lab/shared-2m-2w.json --run-id B-2m-2w-ing-r1 [--first 400]
 
 The cluster must be fresh (no books yet). The script polls GET /internal/tasks every 0.25 s with its
 own clock, so the times don't depend on the clocks of the machines:
@@ -86,6 +86,12 @@ def main():
 
     tasks = get(api + "/internal/tasks/all", timeout=30)
     write_json(out / "tasks.json", tasks)
+    # cost of the data replicas: size of each local copy (A) or memory of the postings and backups (B),
+    # heap and threads of every worker, and the partitions (and backups) each one holds
+    write_json(out / "status.json", {w["id"]: try_get(worker_url(w) + "/internal/status", timeout=5)
+                                     for w in workers(cfg)})
+    write_json(out / "placement.json", {w["id"]: try_get(worker_url(w) + "/internal/placement", timeout=10)
+                                        for w in workers(cfg)})
     summary = get(worker_url(backends[0]) + "/internal/index/summary", timeout=30)
     crawl_by = Counter(t["crawledBy"] for t in tasks if t["state"] == "INDEXED")
     index_by = Counter(t["indexedBy"] for t in tasks if t["state"] == "INDEXED")

@@ -3,9 +3,12 @@
     # local deployment (the spare worker is on this machine)
     python bench/join.py --config deploy/local/shared.json --run-id dev-join --worker w4
 
-    # lab: the spare worker is on pc3
-    python bench/join.py --config deploy/lab/shared-3m.json --run-id B-join-3m --worker pc3-w3 \
-        --start-cmd "ssh pc3 'cd stage_3 && python3 scripts/node.py start --config deploy/lab/shared-3m.json --node pc3 --worker pc3-w3'"
+    # lab: the spare worker is on pc2
+    python bench/join.py --config deploy/lab/shared-2m-2w.json --run-id B-2m-2w-join --worker pc2-w3 \
+        --start-cmd "ssh pc2 'cd stage_3 && python3 scripts/node.py start --config deploy/lab/shared-2m-2w.json --node pc2 --worker pc2-w3'"
+
+    # without ssh: start it by hand on its machine when the script asks, and press Enter
+    python bench/join.py --config deploy/lab/shared-2m-2w.json --run-id B-2m-2w-join --worker pc2-w3 --manual
 
 The worker must be a spare one ("spare": true in the deployment file), so it is not running at the
 start. With a steady search load through the gateway, it is started at --join-at and the script
@@ -32,6 +35,8 @@ def main():
     ap.add_argument("--run-id", required=True)
     ap.add_argument("--worker", required=True)
     ap.add_argument("--start-cmd", help="shell command that starts the worker on its machine")
+    ap.add_argument("--manual", action="store_true",
+                    help="the worker is started by hand on its machine (press Enter at that moment)")
     ap.add_argument("--join-at", type=float, default=10)
     ap.add_argument("--duration", type=float, default=45)
     ap.add_argument("--rate", type=float, default=200)
@@ -56,10 +61,12 @@ def main():
     loadgen = subprocess.Popen(cmd, stdout=subprocess.DEVNULL, stderr=open(out / "loadgen.log", "w"))
     log(f"load: {a.rate} searches/s for {a.duration} s")
     time.sleep(max(0.0, t0 + a.join_at - time.time()))
+    if a.manual:
+        input(f">>> start {a.worker} on {w['node']} now and press Enter at that moment ")
     t_start = time.time()
     if a.start_cmd:
         threading.Thread(target=subprocess.run, args=(a.start_cmd,), kwargs={"shell": True}, daemon=True).start()
-    else:
+    elif not a.manual:
         threading.Thread(target=node.start, args=(cfg, w["node"], w["id"]), daemon=True).start()
     log(f"{a.worker} started at {t_start - t0:.2f} s")
     loadgen.wait()
