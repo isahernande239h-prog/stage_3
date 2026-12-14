@@ -263,7 +263,9 @@ def main():
                                                         "mismatches", "throughput_ok_per_s", "p95_ms", "p99_ms",
                                                         "max_ms", "by_worker")},
               "books_ingested_during_fault": len(new),
-              "all_tasks_final_at_s": first_after(rows, t0, lambda r: bool(r["tasks"]) and r["tasks"]["total"] > 0
+              # seconds after the fault until every submitted book (the old ones and the new ones) is final
+              "all_tasks_final_at_s": first_after(rows, t_fault, lambda r: bool(r["tasks"])
+                                                  and r["tasks"]["total"] >= len(known) + len(new)
                                                   and r["tasks"]["indexed"] + r["tasks"]["failed"] == r["tasks"]["total"]),
               "tasks_taken_over": len(retried), "taken_over": retried,
               "integrity_ok": check["ok"], "integrity_problems": check["problems"]}
@@ -276,7 +278,7 @@ def main():
     log(f"requests: {errs['failed']} of {errs['requests']} failed ({errs['failed_pct']} %), "
         f"first {errs['first_failure_s']} s / last {errs['last_failure_s']} s after the fault")
     log(f"{len(retried)} of {len(new)} new books had a step taken over by another worker; "
-        f"all tasks final at {result['all_tasks_final_at_s']} s")
+        f"all tasks final {result['all_tasks_final_at_s']} s after the fault")
     log("integrity OK" if check["ok"] else "integrity PROBLEMS: " + "; ".join(check["problems"]))
     sys.exit(0 if check["ok"] else 1)
 
