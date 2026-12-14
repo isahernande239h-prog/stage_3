@@ -88,10 +88,10 @@ loadgen/         load generator for the search API                   -> loadgen/
 deploy/gateway/  nginx template for consul-template
 deploy/local/    the two designs on one machine (only for development)
 deploy/lab/      machines.example.json and make_configs.py (deployment files of the experiments)
-scripts/         node.py (starts and stops what a machine runs) and the Gutenberg mirror
+scripts/         node.py (starts and stops what a machine runs), check_machine.py and the Gutenberg mirror
 bench/           experiment scripts, corpus ids, queries and expected results
 sample_data/     12 books for the tests and the local deployment
-results/         raw results of the experiments, one folder per run id (results/runs.csv)
+results/         raw results of the experiments, one folder per run id (results/runs.csv, results/RUNS.md)
 ```
 
 ## Requirements
@@ -100,7 +100,7 @@ results/         raw results of the experiments, one folder per run id (results/
 |---|---|---|
 | Java (JDK) | 17.0.21 | every machine |
 | Maven | 3.9.9 | every machine (or copy the jars) |
-| Python | 3.10 or newer (3.12 used), standard library only; `psutil` for `bench/monitor.py` | every machine |
+| Python | 3.10 or newer (3.12 used), standard library only; `psutil` for `bench/monitor.py`, `matplotlib` (optional) for the figures of `bench/analyze.py` | every machine |
 | Consul | 2.1.1 | gateway machine |
 | consul-template | 0.43.1 | gateway machine |
 | nginx | 1.30.8 (any recent version with the rewrite module) | gateway machine |
@@ -151,13 +151,23 @@ The lab setup uses four computers: two servers and two clients.
    the two servers and run `python3 deploy/lab/make_configs.py`. It writes one file per design and
    configuration: `baseline` (one worker on pc1), `2m-1w`, `2m-2w` and `2m-3w` (one, two or three
    workers on each server) and `split`. Copy the same files to all the machines.
-4. Start the gateway machine first and then the other one, each with its own name:
+4. Check every machine before starting anything. It looks for Java, Python, the jar, the tools of
+   the gateway and the corpus, checks that the IP address of the node belongs to that computer and
+   that the ports are free:
+   ```bash
+   python3 scripts/check_machine.py --config deploy/lab/shared-2m-2w.json --node pc1   # on server 1
+   python3 scripts/check_machine.py --config deploy/lab/shared-2m-2w.json --node pc2   # on server 2
+   python3 scripts/check_machine.py --config deploy/lab/shared-2m-2w.json --client     # on the clients
+   ```
+   With `--running` it checks instead that nginx, Consul, the mirror and every worker answer from
+   that computer.
+5. Start the gateway machine first and then the other one, each with its own name:
    ```bash
    python3 scripts/node.py start --config deploy/lab/shared-2m-2w.json --node pc1   # gateway + its workers
    python3 scripts/node.py start --config deploy/lab/shared-2m-2w.json --node pc2
    python3 scripts/node.py status --config deploy/lab/shared-2m-2w.json             # from any machine
    ```
-5. To switch design or configuration: `stop` and `clean` on both servers, then `start` with the
+6. To switch design or configuration: `stop` and `clean` on both servers, then `start` with the
    other file. The ports used are 8080 (nginx), 8500 (Consul), 8765 (mirror), 8081-8084 (workers)
    and 5701-5720 (Hazelcast); they must be open between the four machines.
 
@@ -242,3 +252,21 @@ python3 bench/equivalence.py --config $C --run-id B-2m-2w-fault-r1-eq --expected
 
 Without ssh between the machines, `join.py --manual` and `fault.py --manual --manual-restore` ask
 for the action to be done by hand on pc2 and for Enter to be pressed at that moment.
+
+## Results
+
+Every machine writes its runs to its own `results/` folder. At the end of a session they are put
+together and summarized on one machine:
+
+```bash
+tar czf ~/s3_$(hostname).tgz results    # on every computer that ran something
+python3 bench/collect.py ~/s3_*.tgz     # merges the run folders and runs.csv into this repository
+python3 bench/analyze.py                # results/summary/*.csv, figures and results/RUNS.md
+```
+
+`collect.py` never overwrites a file with different content: it keeps both and adds the name of the
+machine to the second one. `analyze.py` reads the run ids (`<A|B>-<config>-<test>[-r<n>]`) and
+writes one CSV per measurement in `results/summary/` (ingestion, search, freshness, equivalence,
+join and fault tests, with the CPU, memory and network of each server during the search runs) and
+`results/RUNS.md`, the list of all the runs and the table or figure of the report where each one is
+used.
